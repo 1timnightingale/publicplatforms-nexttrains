@@ -26,7 +26,8 @@ async function processMessage(messageData) {
         if (!locs) return;
         
         const processLoc = (l) => {
-          let schedTime = l.ptd || l.wtd || l.pta || l.wta || null;
+          let schedTime = l.ptd || l.wtd;
+          if (!schedTime) return; // Skip if there is no departure time
           let scheduledDeparture = null;
           
           // Convert HH:MM to a full timestamp using ssd (Scheduled Start Date)
@@ -97,7 +98,9 @@ async function processMessage(messageData) {
 
         // Calculate delay and scheduled time
         let delayDurationMinutes = null;
-        let scheduledDepartureStr = loc.ptd || loc.wtd || loc.pta || loc.wta;
+        let scheduledDepartureStr = loc.ptd || loc.wtd;
+        if (!scheduledDepartureStr) continue; // Skip if there is no departure time
+        
         let scheduledDeparture = null;
         
         if (scheduledDepartureStr) {
