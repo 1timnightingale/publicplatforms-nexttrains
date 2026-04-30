@@ -26,8 +26,8 @@ async function processMessage(messageData) {
         if (!locs) return;
         
         const processLoc = (l) => {
-          let schedTime = l.ptd || l.wtd;
-          if (!schedTime) return; // Skip if there is no departure time
+          let schedTime = l.ptd;
+          if (!schedTime) return; // Skip if there is no public departure time (filters out freight/ECS/operational)
           let scheduledDeparture = null;
           
           // Convert HH:MM to a full timestamp using ssd (Scheduled Start Date)
@@ -98,8 +98,8 @@ async function processMessage(messageData) {
 
         // Calculate delay and scheduled time
         let delayDurationMinutes = null;
-        let scheduledDepartureStr = loc.ptd || loc.wtd;
-        if (!scheduledDepartureStr) continue; // Skip if there is no departure time
+        let scheduledDepartureStr = loc.ptd;
+        if (!scheduledDepartureStr) continue; // Skip if there is no public departure time
         
         let scheduledDeparture = null;
         
@@ -183,10 +183,11 @@ async function processMessage(messageData) {
 
 async function cleanupOldData() {
   try {
-    const result = await query(`
-      DELETE FROM departures
-      WHERE updated_at < NOW() - INTERVAL '48 hours'
-    `);
+    const retentionHours = parseInt(process.env.CLEANUP_RETENTION_HOURS || '48', 10);
+    const result = await query(
+      `DELETE FROM departures WHERE updated_at < NOW() - $1::interval`,
+      [`${retentionHours} hours`]
+    );
     if (result.rowCount > 0) {
       console.log(`Cleaned up ${result.rowCount} old departures`);
     }
