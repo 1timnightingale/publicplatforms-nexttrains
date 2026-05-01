@@ -8,172 +8,188 @@ async function processMessage(messageData) {
     const innerPayload = data.bytes ? JSON.parse(data.bytes) : data;
     
     if (innerPayload.uR && innerPayload.uR.schedule) {
-      const sched = innerPayload.uR.schedule;
-      const rid = sched.rid;
-      const uid = sched.uid;
-      const ssd = sched.ssd;
-      const toc = sched.toc;
-      
-      let destination = null;
-      if (sched.DT) {
-        destination = Array.isArray(sched.DT) ? sched.DT[0].tpl : sched.DT.tpl;
-      } else if (sched.OPDT) {
-        destination = Array.isArray(sched.OPDT) ? sched.OPDT[0].tpl : sched.OPDT.tpl;
-      }
+      let schedules = innerPayload.uR.schedule;
+      if (!Array.isArray(schedules)) schedules = [schedules];
 
-      const locations = [];
-      const addLocs = (locs) => {
-        if (!locs) return;
+      for (const sched of schedules) {
+        const rid = sched.rid;
+        const uid = sched.uid;
+        const ssd = sched.ssd;
+        const toc = sched.toc;
         
-        const processLoc = (l) => {
-          let schedTime = l.ptd;
-          if (!schedTime) return; // Skip if there is no public departure time (filters out freight/ECS/operational)
-          let scheduledDeparture = null;
+        let destination = null;
+        if (sched.DT) {
+          destination = Array.isArray(sched.DT) ? sched.DT[0].tpl : sched.DT.tpl;
+        } else if (sched.OPDT) {
+          destination = Array.isArray(sched.OPDT) ? sched.OPDT[0].tpl : sched.OPDT.tpl;
+        }
+
+        const locations = [];
+        const addLocs = (locs) => {
+          if (!locs) return;
           
-          // Convert HH:MM to a full timestamp using ssd (Scheduled Start Date)
-          if (schedTime && ssd) {
-            const timeParts = schedTime.split(':');
-            scheduledDeparture = new Date(ssd);
-            scheduledDeparture.setHours(parseInt(timeParts[0], 10));
-            scheduledDeparture.setMinutes(parseInt(timeParts[1], 10));
-            if (timeParts.length > 2) {
-              scheduledDeparture.setSeconds(parseInt(timeParts[2], 10));
+          const processLoc = (l) => {
+            let schedTime = l.ptd;
+            if (!schedTime) return; // Skip if there is no public departure time (filters out freight/ECS/operational)
+            let scheduledDeparture = null;
+            
+            // Convert HH:MM to a full timestamp using ssd (Scheduled Start Date)
+            if (schedTime && ssd) {
+              const timeParts = schedTime.split(':');
+              scheduledDeparture = new Date(ssd);
+              scheduledDeparture.setHours(parseInt(timeParts[0], 10));
+              scheduledDeparture.setMinutes(parseInt(timeParts[1], 10));
+              if (timeParts.length > 2) {
+                scheduledDeparture.setSeconds(parseInt(timeParts[2], 10));
+              }
             }
-          }
-          
-          locations.push({ tpl: l.tpl, scheduledDeparture });
+            
+            locations.push({ tpl: l.tpl, scheduledDeparture });
+          };
+
+          if (Array.isArray(locs)) locs.forEach(processLoc);
+          else processLoc(locs);
         };
 
-        if (Array.isArray(locs)) locs.forEach(processLoc);
-        else processLoc(locs);
-      };
+        addLocs(sched.OR);
+        addLocs(sched.OPOR);
+        addLocs(sched.IP);
+        addLocs(sched.OPIP);
+        addLocs(sched.PP);
+        addLocs(sched.DT);
+        addLocs(sched.OPDT);
 
-      addLocs(sched.OR);
-      addLocs(sched.OPOR);
-      addLocs(sched.IP);
-      addLocs(sched.OPIP);
-      addLocs(sched.PP);
-      addLocs(sched.DT);
-      addLocs(sched.OPDT);
-
-      for (const loc of locations) {
-        if (!loc.tpl) continue;
-        const queryText = `
-          INSERT INTO departures (tiploc, rid, uid, date, toc, destination, scheduled_departure)
-          VALUES ($1, $2, $3, $4, $5, $6, $7)
-          ON CONFLICT (tiploc, rid) DO UPDATE SET
-            toc = EXCLUDED.toc,
-            destination = EXCLUDED.destination,
-            scheduled_departure = COALESCE(departures.scheduled_departure, EXCLUDED.scheduled_departure),
-            updated_at = CURRENT_TIMESTAMP
-        `;
-        await query(queryText, [loc.tpl, rid, uid, ssd, toc, destination, loc.scheduledDeparture]);
+        for (const loc of locations) {
+          if (!loc.tpl) continue;
+          const queryText = `
+            INSERT INTO departures (tiploc, rid, uid, date, toc, destination, scheduled_departure)
+            VALUES ($1, $2, $3, $4, $5, $6, $7)
+            ON CONFLICT (tiploc, rid) DO UPDATE SET
+              toc = EXCLUDED.toc,
+              destination = EXCLUDED.destination,
+              scheduled_departure = COALESCE(departures.scheduled_departure, EXCLUDED.scheduled_departure),
+              updated_at = CURRENT_TIMESTAMP
+          `;
+          await query(queryText, [
+            loc.tpl, 
+            rid, 
+            uid, 
+            ssd, 
+            toc, 
+            destination, 
+            loc.scheduledDeparture ? loc.scheduledDeparture.toISOString() : null
+          ]);
+        }
       }
     } else if (innerPayload.uR && innerPayload.uR.TS) {
-      const ts = innerPayload.uR.TS;
-      const rid = ts.rid;
-      const uid = ts.uid;
-      const ssd = ts.ssd;
-      const messageTime = new Date(innerPayload.ts || Date.now());
+      let tss = innerPayload.uR.TS;
+      if (!Array.isArray(tss)) tss = [tss];
 
-      let locations = ts.Location;
-      if (!locations) return;
-      if (!Array.isArray(locations)) locations = [locations];
+      for (const ts of tss) {
+        const rid = ts.rid;
+        const uid = ts.uid;
+        const ssd = ts.ssd;
+        const messageTime = new Date(innerPayload.ts || Date.now());
 
-      for (const loc of locations) {
-        const tiploc = loc.tpl;
-        if (!tiploc) continue;
+        let locations = ts.Location;
+        if (!locations) continue;
+        if (!Array.isArray(locations)) locations = [locations];
 
-        let platform = null;
-        let platsup = false;
-        
-        if (loc.plat) {
-          if (typeof loc.plat === 'object') {
-            platform = loc.plat[""];
-            platsup = loc.plat.platsup === 'true' || loc.plat.platsup === true;
-          } else {
-            platform = loc.plat;
-          }
-        }
+        for (const loc of locations) {
+          const tiploc = loc.tpl;
+          if (!tiploc) continue;
 
-        // Calculate delay and scheduled time
-        let delayDurationMinutes = null;
-        let scheduledDepartureStr = loc.ptd;
-        if (!scheduledDepartureStr) continue; // Skip if there is no public departure time
-        
-        let scheduledDeparture = null;
-        
-        if (scheduledDepartureStr) {
-          const schedParts = scheduledDepartureStr.split(':');
-          if (schedParts.length >= 2 && ssd) {
-            scheduledDeparture = new Date(ssd);
-            scheduledDeparture.setHours(parseInt(schedParts[0], 10));
-            scheduledDeparture.setMinutes(parseInt(schedParts[1], 10));
-            if (schedParts.length > 2) {
-              scheduledDeparture.setSeconds(parseInt(schedParts[2], 10));
-            }
-          }
+          let platform = null;
+          let platsup = false;
           
-          if (loc.dep && loc.dep.at) {
-            const actualParts = loc.dep.at.split(':');
-            if (schedParts.length >= 2 && actualParts.length >= 2) {
-              const schedMins = parseInt(schedParts[0], 10) * 60 + parseInt(schedParts[1], 10);
-              const actualMins = parseInt(actualParts[0], 10) * 60 + parseInt(actualParts[1], 10);
-              
-              let diff = actualMins - schedMins;
-              if (diff < -720) diff += 1440;
-              if (diff > 720) diff -= 1440;
-              
-              delayDurationMinutes = diff;
+          if (loc.plat) {
+            if (typeof loc.plat === 'object') {
+              platform = loc.plat[""];
+              platsup = loc.plat.platsup === 'true' || loc.plat.platsup === true;
+            } else {
+              platform = loc.plat;
             }
           }
+
+          // Calculate delay and scheduled time
+          let delayDurationMinutes = null;
+          let scheduledDepartureStr = loc.ptd;
+          if (!scheduledDepartureStr) continue; // Skip if there is no public departure time
+          
+          let scheduledDeparture = null;
+          
+          if (scheduledDepartureStr) {
+            const schedParts = scheduledDepartureStr.split(':');
+            if (schedParts.length >= 2 && ssd) {
+              scheduledDeparture = new Date(ssd);
+              scheduledDeparture.setHours(parseInt(schedParts[0], 10));
+              scheduledDeparture.setMinutes(parseInt(schedParts[1], 10));
+              if (schedParts.length > 2) {
+                scheduledDeparture.setSeconds(parseInt(schedParts[2], 10));
+              }
+            }
+            
+            if (loc.dep && loc.dep.at) {
+              const actualParts = loc.dep.at.split(':');
+              if (schedParts.length >= 2 && actualParts.length >= 2) {
+                const schedMins = parseInt(schedParts[0], 10) * 60 + parseInt(schedParts[1], 10);
+                const actualMins = parseInt(actualParts[0], 10) * 60 + parseInt(actualParts[1], 10);
+                
+                let diff = actualMins - schedMins;
+                if (diff < -720) diff += 1440;
+                if (diff > 720) diff -= 1440;
+                
+                delayDurationMinutes = diff;
+              }
+            }
+          }
+
+          let hadPlatform = platform !== null ? true : null;
+          let wasUnhidden = platform !== null ? !platsup : null;
+          let isHidden = platform !== null ? platsup : null;
+
+          const queryText = `
+            INSERT INTO departures (
+              tiploc, rid, uid, date, final_platform, 
+              platform_assigned_time, platform_unhidden_time, delay_duration_minutes,
+              had_platform, was_unhidden, is_hidden, scheduled_departure
+            )
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+            ON CONFLICT (tiploc, rid) DO UPDATE SET
+              platform_assigned_time = CASE 
+                WHEN departures.final_platform IS NULL AND EXCLUDED.final_platform IS NOT NULL THEN EXCLUDED.platform_assigned_time
+                ELSE departures.platform_assigned_time
+              END,
+              platform_unhidden_time = CASE
+                WHEN departures.platform_unhidden_time IS NULL AND EXCLUDED.platform_unhidden_time IS NOT NULL THEN EXCLUDED.platform_unhidden_time
+                ELSE departures.platform_unhidden_time
+              END,
+              final_platform = COALESCE(EXCLUDED.final_platform, departures.final_platform),
+              delay_duration_minutes = COALESCE(EXCLUDED.delay_duration_minutes, departures.delay_duration_minutes),
+              scheduled_departure = COALESCE(departures.scheduled_departure, EXCLUDED.scheduled_departure),
+              had_platform = COALESCE(EXCLUDED.had_platform, false) OR COALESCE(departures.had_platform, false),
+              was_unhidden = COALESCE(EXCLUDED.was_unhidden, false) OR COALESCE(departures.was_unhidden, false),
+              is_hidden = COALESCE(EXCLUDED.is_hidden, departures.is_hidden),
+              updated_at = CURRENT_TIMESTAMP
+          `;
+
+          const values = [
+            tiploc,
+            rid,
+            uid,
+            ssd,
+            platform,
+            platform ? messageTime.toISOString() : null, // Assigned time
+            (platform && !platsup) ? messageTime.toISOString() : null, // Unhidden time
+            delayDurationMinutes,
+            hadPlatform,
+            wasUnhidden,
+            isHidden,
+            scheduledDeparture ? scheduledDeparture.toISOString() : null
+          ];
+
+          await query(queryText, values);
         }
-
-        let hadPlatform = platform !== null ? true : null;
-        let wasUnhidden = platform !== null ? !platsup : null;
-        let isHidden = platform !== null ? platsup : null;
-
-        const queryText = `
-          INSERT INTO departures (
-            tiploc, rid, uid, date, final_platform, 
-            platform_assigned_time, platform_unhidden_time, delay_duration_minutes,
-            had_platform, was_unhidden, is_hidden, scheduled_departure
-          )
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-          ON CONFLICT (tiploc, rid) DO UPDATE SET
-            platform_assigned_time = CASE 
-              WHEN departures.final_platform IS NULL AND EXCLUDED.final_platform IS NOT NULL THEN EXCLUDED.platform_assigned_time
-              ELSE departures.platform_assigned_time
-            END,
-            platform_unhidden_time = CASE
-              WHEN departures.platform_unhidden_time IS NULL AND EXCLUDED.platform_unhidden_time IS NOT NULL THEN EXCLUDED.platform_unhidden_time
-              ELSE departures.platform_unhidden_time
-            END,
-            final_platform = COALESCE(EXCLUDED.final_platform, departures.final_platform),
-            delay_duration_minutes = COALESCE(EXCLUDED.delay_duration_minutes, departures.delay_duration_minutes),
-            scheduled_departure = COALESCE(departures.scheduled_departure, EXCLUDED.scheduled_departure),
-            had_platform = COALESCE(EXCLUDED.had_platform, false) OR COALESCE(departures.had_platform, false),
-            was_unhidden = COALESCE(EXCLUDED.was_unhidden, false) OR COALESCE(departures.was_unhidden, false),
-            is_hidden = COALESCE(EXCLUDED.is_hidden, departures.is_hidden),
-            updated_at = CURRENT_TIMESTAMP
-        `;
-
-        const values = [
-          tiploc,
-          rid,
-          uid,
-          ssd,
-          platform,
-          platform ? messageTime : null, // Assigned time
-          (platform && !platsup) ? messageTime : null, // Unhidden time
-          delayDurationMinutes,
-          hadPlatform,
-          wasUnhidden,
-          isHidden,
-          scheduledDeparture
-        ];
-
-        await query(queryText, values);
       }
     }
   } catch (error) {
