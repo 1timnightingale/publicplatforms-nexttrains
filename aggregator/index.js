@@ -20,9 +20,9 @@ async function runAggregator() {
 
   const query = `
     SELECT 
-      d.tiploc,
+      MAX(d.tiploc) as tiploc,
       MAX(s.name) as station_name,
-      MAX(s.station_crs) as crs,
+      s.station_crs as crs,
       MAX(s.lat) as lat,
       MAX(s.long) as long,
       
@@ -52,9 +52,32 @@ async function runAggregator() {
       COUNT(*) FILTER (WHERE d.scheduled_departure >= NOW() - INTERVAL '24 hours' AND d.was_unhidden = true) as published_24h
 
     FROM departures d
-    LEFT JOIN stations s ON d.tiploc = s.tiploc
-    WHERE d.scheduled_departure >= NOW() - INTERVAL '24 hours' AND d.scheduled_departure <= NOW()
-    GROUP BY d.tiploc;
+    LEFT JOIN stations s ON (
+      CASE d.tiploc
+        WHEN 'WATRLMN' THEN 'WATRLOO'
+        WHEN 'WATRLE'  THEN 'WLOE'
+        WHEN 'VICTRIC' THEN 'VICTRIA'
+        WHEN 'VICTRIE' THEN 'VICTRIA'
+        WHEN 'LNDNBDE' THEN 'LNDNBDG'
+        WHEN 'LNDNBDC' THEN 'LNDNBDG'
+        WHEN 'CLPHMJM' THEN 'CLPHMJN'
+        WHEN 'CLPHMJC' THEN 'CLPHMJN'
+        WHEN 'VAUXHLM' THEN 'VAUXHAL'
+        WHEN 'PADTLL'  THEN 'PADTON'
+        WHEN 'LIVSTLL' THEN 'LIVST'
+        WHEN 'STPXBOX' THEN 'STPX'
+        WHEN 'FRNDXR'  THEN 'FRNDNLT'
+        WHEN 'WCHAPXR' THEN 'WCHAPEL'
+        WHEN 'HIGHBYA' THEN 'HGHI'
+        WHEN 'WLSDJHL' THEN 'WLSD'
+        WHEN 'WLSDNJL' THEN 'WLSD'
+        ELSE d.tiploc
+      END
+    ) = s.tiploc
+    WHERE d.scheduled_departure >= NOW() - INTERVAL '24 hours' 
+      AND d.scheduled_departure <= NOW()
+      AND EXISTS (SELECT 1 FROM stations dest_s WHERE dest_s.tiploc = d.destination)
+    GROUP BY s.station_crs;
   `;
 
   try {

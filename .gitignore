@@ -9,3 +9,7 @@ data/
 
 # Test scripts used for debugging and development
 test_scripts/
+
+# Cloudflare Worker config and local state
+wrangler.toml
+.wrangler/
