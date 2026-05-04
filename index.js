@@ -2,11 +2,27 @@ const { Kafka } = require('kafkajs');
 const { initDB, query } = require('./db');
 require('dotenv').config();
 
+const ignoredRids = new Set();
+const ignoredRidsQueue = [];
+const MAX_IGNORED_RIDS = 10000;
+const IGNORED_TOCS = new Set((process.env.IGNORED_TOCS || 'TW,LU,LT').split(',').map(t => t.trim()));
+
+function addIgnoredRid(rid) {
+  if (!ignoredRids.has(rid)) {
+    ignoredRids.add(rid);
+    ignoredRidsQueue.push(rid);
+    if (ignoredRidsQueue.length > MAX_IGNORED_RIDS) {
+      const oldest = ignoredRidsQueue.shift();
+      ignoredRids.delete(oldest);
+    }
+  }
+}
+
 async function processMessage(messageData) {
   try {
     const data = JSON.parse(messageData);
     const innerPayload = data.bytes ? JSON.parse(data.bytes) : data;
-    
+
     if (innerPayload.uR && innerPayload.uR.schedule) {
       let schedules = innerPayload.uR.schedule;
       if (!Array.isArray(schedules)) schedules = [schedules];
@@ -16,7 +32,14 @@ async function processMessage(messageData) {
         const uid = sched.uid;
         const ssd = sched.ssd;
         const toc = sched.toc;
-        
+
+        if (IGNORED_TOCS.has(toc)) {
+          addIgnoredRid(rid);
+          // Delete any TS messages that might have been inserted before the schedule arrived
+          await query('DELETE FROM departures WHERE rid = $1', [rid]);
+          continue;
+        }
+
         let destination = null;
         if (sched.DT) {
           destination = Array.isArray(sched.DT) ? sched.DT[0].tpl : sched.DT.tpl;
@@ -27,12 +50,12 @@ async function processMessage(messageData) {
         const locations = [];
         const addLocs = (locs) => {
           if (!locs) return;
-          
+
           const processLoc = (l) => {
             let schedTime = l.ptd;
             if (!schedTime) return; // Skip if there is no public departure time (filters out freight/ECS/operational)
             let scheduledDeparture = null;
-            
+
             // Convert HH:MM to a full timestamp using ssd (Scheduled Start Date)
             if (schedTime && ssd) {
               const timeParts = schedTime.split(':');
@@ -43,7 +66,7 @@ async function processMessage(messageData) {
                 scheduledDeparture.setSeconds(parseInt(timeParts[2], 10));
               }
             }
-            
+
             locations.push({ tpl: l.tpl, scheduledDeparture });
           };
 
@@ -71,12 +94,12 @@ async function processMessage(messageData) {
               updated_at = CURRENT_TIMESTAMP
           `;
           await query(queryText, [
-            loc.tpl, 
-            rid, 
-            uid, 
-            ssd, 
-            toc, 
-            destination, 
+            loc.tpl,
+            rid,
+            uid,
+            ssd,
+            toc,
+            destination,
             loc.scheduledDeparture ? loc.scheduledDeparture.toISOString() : null
           ]);
         }
@@ -87,6 +110,11 @@ async function processMessage(messageData) {
 
       for (const ts of tss) {
         const rid = ts.rid;
+
+        if (ignoredRids.has(rid)) {
+          continue;
+        }
+
         const uid = ts.uid;
         const ssd = ts.ssd;
         const messageTime = new Date(innerPayload.ts || Date.now());
@@ -101,7 +129,7 @@ async function processMessage(messageData) {
 
           let platform = null;
           let platsup = false;
-          
+
           if (loc.plat) {
             if (typeof loc.plat === 'object') {
               platform = loc.plat[""];
@@ -115,9 +143,9 @@ async function processMessage(messageData) {
           let delayDurationMinutes = null;
           let scheduledDepartureStr = loc.ptd;
           if (!scheduledDepartureStr) continue; // Skip if there is no public departure time
-          
+
           let scheduledDeparture = null;
-          
+
           if (scheduledDepartureStr) {
             const schedParts = scheduledDepartureStr.split(':');
             if (schedParts.length >= 2 && ssd) {
@@ -128,17 +156,17 @@ async function processMessage(messageData) {
                 scheduledDeparture.setSeconds(parseInt(schedParts[2], 10));
               }
             }
-            
+
             if (loc.dep && loc.dep.at) {
               const actualParts = loc.dep.at.split(':');
               if (schedParts.length >= 2 && actualParts.length >= 2) {
                 const schedMins = parseInt(schedParts[0], 10) * 60 + parseInt(schedParts[1], 10);
                 const actualMins = parseInt(actualParts[0], 10) * 60 + parseInt(actualParts[1], 10);
-                
+
                 let diff = actualMins - schedMins;
                 if (diff < -720) diff += 1440;
                 if (diff > 720) diff -= 1440;
-                
+
                 delayDurationMinutes = diff;
               }
             }

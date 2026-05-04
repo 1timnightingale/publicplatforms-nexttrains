@@ -6,3 +6,6 @@ node_modules/
 
 # Ignore large reference data files
 data/
+
+# Test scripts used for debugging and development
+test_scripts/
