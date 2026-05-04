@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Platform Visibility | Staion Metrics</title>
+
+    <!-- Leaflet CSS & JS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+    <style>
+        :root {
+            --bg-color: #0f172a;
+            --panel-bg: rgba(30, 41, 59, 0.75);
+            --text-main: #f8fafc;
+            --text-muted: #94a3b8;
+            --accent: #38bdf8;
+            --border-color: rgba(255, 255, 255, 0.1);
+        }
+
+        body,
+        html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            font-family: 'Inter', sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            overflow: hidden;
+        }
+
+        #map {
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+        }
+
+        /* Premium Glassmorphism Control Panel */
+        .controls-panel {
+            position: absolute;
+            top: 24px;
+            left: 24px;
+            z-index: 1000;
+            background: var(--panel-bg);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid var(--border-color);
+            border-radius: 16px;
+            padding: 24px;
+            width: 320px;
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+            transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        .controls-panel:hover {
+            transform: translateY(-2px);
+        }
+
+        .header h1 {
+            margin: 0 0 4px 0;
+            font-size: 1.25rem;
+            font-weight: 700;
+            background: linear-gradient(135deg, #38bdf8 0%, #818cf8 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .header p {
+            margin: 0 0 20px 0;
+            font-size: 0.875rem;
+            color: var(--text-muted);
+        }
+
+        .control-group {
+            margin-bottom: 16px;
+        }
+
+        .control-group label {
+            display: block;
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: var(--text-muted);
+            margin-bottom: 8px;
+            font-weight: 600;
+        }
+
+        select {
+            width: 100%;
+            background: rgba(15, 23, 42, 0.6);
+            border: 1px solid var(--border-color);
+            color: var(--text-main);
+            padding: 10px 12px;
+            border-radius: 8px;
+            font-family: 'Inter', sans-serif;
+            font-size: 0.875rem;
+            cursor: pointer;
+            outline: none;
+            appearance: none;
+            transition: all 0.2s ease;
+        }
+
+        select:hover,
+        select:focus {
+            border-color: var(--accent);
+            box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.2);
+        }
+
+        /* Custom select arrow */
+        .select-wrapper {
+            position: relative;
+        }
+
+        .select-wrapper::after {
+            content: '▼';
+            font-size: 0.6rem;
+            color: var(--text-muted);
+            position: absolute;
+            right: 12px;
+            top: 50%;
+            transform: translateY(-50%);
+            pointer-events: none;
+        }
+
+        /* Custom Map Marker styles */
+        .station-marker {
+            transition: fill-opacity 0.2s ease, stroke-width 0.2s ease;
+        }
+
+        /* Loading Overlay */
+        #loader {
+            position: absolute;
+            inset: 0;
+            background: var(--bg-color);
+            z-index: 2000;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-direction: column;
+            transition: opacity 0.5s ease;
+        }
+
+        .spinner {
+            width: 40px;
+            height: 40px;
+            border: 3px solid rgba(56, 189, 248, 0.3);
+            border-radius: 50%;
+            border-top-color: var(--accent);
+            animation: spin 1s ease-in-out infinite;
+            margin-bottom: 16px;
+        }
+
+        @keyframes spin {
+            to {
+                transform: rotate(360deg);
+            }
+        }
+
+        .legend {
+            margin-top: 24px;
+            padding-top: 16px;
+            border-top: 1px solid var(--border-color);
+        }
+
+        .legend-title {
+            font-size: 0.75rem;
+            color: var(--text-muted);
+            margin-bottom: 12px;
+            text-transform: uppercase;
+            font-weight: 600;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            margin-bottom: 8px;
+            font-size: 0.875rem;
+        }
+
+        .legend-color {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            margin-right: 10px;
+        }
+
+        /* Leaflet Dark Theme Overrides */
+        .leaflet-popup-content-wrapper {
+            background: var(--panel-bg);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            color: var(--text-main);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
+        }
+
+        .leaflet-popup-tip {
+            background: var(--panel-bg);
+            border: 1px solid var(--border-color);
+        }
+
+        .leaflet-popup-content {
+            margin: 16px;
+            font-family: 'Inter', sans-serif;
+        }
+
+        .popup-title {
+            font-weight: 700;
+            font-size: 1.1rem;
+            margin-bottom: 4px;
+            color: #fff;
+        }
+
+        .popup-stat {
+            font-size: 0.9rem;
+            color: var(--text-muted);
+            margin: 4px 0;
+        }
+
+        .popup-val {
+            font-weight: 600;
+            color: var(--accent);
+        }
+    </style>
+</head>
+
+<body>
+
+    <div id="loader">
+        <div class="spinner"></div>
+        <div style="font-weight: 500; letter-spacing: 0.5px;">Loading Rail Data...</div>
+    </div>
+
+    <div class="controls-panel">
+        <div class="header">
+            <h1>Platform Visibility</h1>
+            <p>Station Performance Metrics</p>
+        </div>
+
+        <div class="control-group">
+            <label for="metric-select">Metric</label>
+            <div class="select-wrapper">
+                <select id="metric-select">
+                    <option value="assigned_pct">Platforms Assigned (%)</option>
+                    <option value="published_pct">Platforms Published (%)</option>
+                    <!-- <option value="departures">Total Departures</option> -->
+                </select>
+            </div>
+        </div>
+
+        <div class="control-group">
+            <label for="window-select">Time Window</label>
+            <div class="select-wrapper">
+                <select id="window-select">
+                    <option value="2h">Last 2 Hours</option>
+                    <option value="4h">Last 4 Hours</option>
+                    <option value="6h">Last 6 Hours</option>
+                    <option value="12h">Last 12 Hours</option>
+                    <option value="24h">Last 24 Hours</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="legend">
+            <div class="legend-title">Performance Legend</div>
+            <div class="legend-item">
+                <div class="legend-color" style="background: #10b981; box-shadow: 0 0 10px #10b981;"></div>
+                <span>Great (≥80%)</span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-color" style="background: #f59e0b; box-shadow: 0 0 10px #f59e0b;"></div>
+                <span>Okay (35% - 79%)</span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-color" style="background: #ef4444; box-shadow: 0 0 10px #ef4444;"></div>
+                <span>Poor (< 35%)</span>
+            </div>
+            <div class="legend-item" style="margin-top: 4px;">
+                <div class="legend-color" style="background: #64748b; box-shadow: 0 0 10px #64748b;"></div>
+                <span>N/A (Insufficient Data)</span>
+            </div>
+            <div class="legend-item" style="margin-top: 12px; font-size: 0.75rem; color: var(--text-muted);">
+                * Hover over markers for more details
+            </div>
+        </div>
+    </div>
+
+    <div id="map"></div>
+
+    <script>
+        // Initialize Map (Dark theme tiles from CartoDB)
+        const map = L.map('map', {
+            zoomControl: false // Move zoom control if needed
+        }).setView([54.5, -2.5], 6); // Default view over UK
+
+        // Shift the map 180px to the left to compensate for the left UI panel
+        map.panBy([-180, 0], { animate: false });
+
+        L.control.zoom({ position: 'topright' }).addTo(map);
+
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+            subdomains: 'abcd',
+            maxZoom: 20
+        }).addTo(map);
+
+        let stationData = {};
+        let markersLayer = L.layerGroup().addTo(map);
+
+        // Fetch data from Worker API
+        async function loadData() {
+            try {
+                const response = await fetch('/api/data');
+                if (!response.ok) throw new Error('Network response was not ok');
+                stationData = await response.json();
+
+                // Hide loader
+                const loader = document.getElementById('loader');
+                loader.style.opacity = '0';
+                setTimeout(() => loader.style.display = 'none', 500);
+
+                updateMap();
+            } catch (err) {
+                console.error("Error fetching data:", err);
+                document.getElementById('loader').innerHTML = `<div style="color: #ef4444;">Failed to load data. Please try again.</div>`;
+            }
+        }
+
+        // Determine color based on percentage
+        function getColor(value, deps) {
+            if (deps === 0) return '#64748b'; // Gray for N/A
+            if (value >= 80) return '#10b981'; // Green (Great)
+            if (value >= 35) return '#f59e0b'; // Orange/Yellow (Okay)
+            return '#ef4444'; // Red (Poor)
+        }
+
+        function updateMap() {
+            markersLayer.clearLayers();
+
+            const metric = document.getElementById('metric-select').value;
+            const window = document.getElementById('window-select').value;
+
+            // Sort stations so highest percentages (best) are first, and lowest (worst) are last.
+            // In Leaflet, items added last are drawn on top. This ensures red markers stay visible!
+            const lastUpdatedStr = stationData._metadata && stationData._metadata.last_updated
+                ? new Date(stationData._metadata.last_updated).toLocaleString()
+                : 'Unknown';
+
+            const sortedTiplocs = Object.keys(stationData).filter(k => k !== '_metadata').sort((a, b) => {
+                const depsA = stationData[a].departures[window] || 0;
+                const depsB = stationData[b].departures[window] || 0;
+
+                // Put N/A (0 deps) at the very beginning so they are drawn first (at the bottom)
+                if (depsA === 0 && depsB !== 0) return -1;
+                if (depsB === 0 && depsA !== 0) return 1;
+
+                const valA = stationData[a][metric][window] || 0;
+                const valB = stationData[b][metric][window] || 0;
+                return valB - valA; // Descending order
+            });
+
+            sortedTiplocs.forEach(tiploc => {
+                const data = stationData[tiploc];
+                if (!data.lat || !data.long) return; // Skip if no coordinates
+
+                const value = data[metric][window];
+                const deps = data.departures[window];
+
+                const color = getColor(value, deps);
+                const radius = 5; // Fixed radius
+
+                const circleMarker = L.circleMarker([data.lat, data.long], {
+                    radius: radius,
+                    fillColor: color,
+                    color: color,
+                    weight: 1,
+                    opacity: 0.8,
+                    fillOpacity: 0.6,
+                    className: 'station-marker'
+                });
+
+                // Add popup
+                const popupContent = `
+                    <div class="popup-title">${data.name || tiploc}</div>
+                    <div class="popup-stat">Departures: <span class="popup-val" style="color: #fff;">${deps}</span></div>
+                    <div class="popup-stat">${metric === 'assigned_pct' ? 'Platforms Assigned' : 'Platforms Published'}: <span class="popup-val" style="color: ${color};">${deps === 0 ? 'N/A' : value + '%'}</span></div>
+                    <div class="popup-stat" style="font-size: 0.75rem; margin-top: 8px;">Last Updated: <span style="color: var(--text-muted);">${lastUpdatedStr}</span></div>
+                `;
+
+                circleMarker.bindPopup(popupContent);
+
+                // Add hover effect
+                circleMarker.on('mouseover', function (e) {
+                    this.setStyle({ fillOpacity: 0.9, weight: 2 });
+                });
+                circleMarker.on('mouseout', function (e) {
+                    this.setStyle({ fillOpacity: 0.6, weight: 1 });
+                });
+
+                markersLayer.addLayer(circleMarker);
+            });
+        }
+
+        // Event Listeners for Dropdowns
+        document.getElementById('metric-select').addEventListener('change', updateMap);
+        document.getElementById('window-select').addEventListener('change', updateMap);
+
+        // Init
+        loadData();
+    </script>
+</body>
+
+</html>
