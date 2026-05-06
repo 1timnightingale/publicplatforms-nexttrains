@@ -54,8 +54,44 @@
             border-radius: 16px;
             padding: 24px;
             width: 320px;
+            box-sizing: border-box;
             box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
             transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        @media (max-width: 768px) {
+            .controls-panel {
+                top: auto;
+                bottom: 24px;
+                left: 16px;
+                right: 16px;
+                width: auto;
+                padding: 16px;
+                max-height: 35vh;
+                overflow-y: auto;
+            }
+            .header p {
+                margin-bottom: 12px;
+            }
+            .control-group {
+                margin-bottom: 12px;
+            }
+            .legend {
+                margin-top: 12px;
+                padding-top: 12px;
+            }
+            .footer {
+                margin-top: 16px;
+                padding-top: 12px;
+            }
+            /* Map attribution sits at the very bottom, below the panel */
+            .leaflet-control-container .leaflet-bottom {
+                bottom: 0;
+            }
+            .leaflet-control-attribution {
+                background: transparent !important;
+                font-size: 9px !important;
+            }
         }
 
         .controls-panel:hover {
@@ -191,6 +227,19 @@
         }
 
         /* Leaflet Dark Theme Overrides */
+        .leaflet-control-attribution {
+            background: rgba(15, 23, 42, 0.6) !important;
+            backdrop-filter: blur(4px);
+            -webkit-backdrop-filter: blur(4px);
+            color: var(--text-muted) !important;
+            border-top-left-radius: 8px;
+        }
+
+        .leaflet-control-attribution a {
+            color: var(--accent) !important;
+            text-decoration: none;
+        }
+
         .leaflet-popup-content-wrapper {
             background: var(--panel-bg);
             backdrop-filter: blur(12px);
@@ -323,7 +372,9 @@
         }).setView([54.5, -2.5], 6); // Default view over UK
 
         // Shift the map 180px to the left to compensate for the left UI panel
-        map.panBy([-180, 0], { animate: false });
+        if (window.innerWidth > 768) {
+            map.panBy([-180, 0], { animate: false });
+        }
 
         L.control.zoom({ position: 'topright' }).addTo(map);
 
