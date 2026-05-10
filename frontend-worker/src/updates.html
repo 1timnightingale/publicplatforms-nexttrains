@@ -1,0 +1,585 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Darwin Updates | Station Metrics</title>
+
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <style>
+        :root {
+            --bg-color: #0f172a;
+            --panel-bg: rgba(30, 41, 59, 0.75);
+            --text-main: #f8fafc;
+            --text-muted: #94a3b8;
+            --accent: #38bdf8;
+            --border-color: rgba(255, 255, 255, 0.1);
+        }
+
+        body,
+        html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            font-family: 'Inter', sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* Premium Glassmorphism Header */
+        .header-panel {
+            background: var(--panel-bg);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border-bottom: 1px solid var(--border-color);
+            padding: 20px 32px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.5);
+            z-index: 10;
+        }
+
+        .header-title h1 {
+            margin: 0 0 4px 0;
+            font-size: 1.5rem;
+            font-weight: 700;
+            background: linear-gradient(135deg, #38bdf8 0%, #818cf8 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .header-title p {
+            margin: 0;
+            font-size: 0.875rem;
+            color: var(--text-muted);
+        }
+
+        .controls {
+            display: flex;
+            gap: 16px;
+            align-items: center;
+        }
+
+        .control-group {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .control-group label {
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: var(--text-muted);
+            font-weight: 600;
+        }
+
+        /* Custom Dropdown Styling */
+        .custom-select-wrapper {
+            position: relative;
+            user-select: none;
+            width: 280px;
+        }
+        .custom-select {
+            position: relative;
+            display: flex;
+            flex-direction: column;
+        }
+        .custom-select__trigger {
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            background: rgba(15, 23, 42, 0.6);
+            border: 1px solid var(--border-color);
+            color: var(--text-main);
+            padding: 10px 16px;
+            border-radius: 8px;
+            font-family: 'Inter', sans-serif;
+            font-size: 0.875rem;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+        .custom-select__trigger:hover {
+            border-color: var(--accent);
+            box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.2);
+        }
+        .custom-select__trigger span {
+            pointer-events: none;
+        }
+        .arrow {
+            font-size: 0.7rem;
+            color: var(--text-muted);
+            transition: transform 0.2s ease;
+        }
+        .arrow::after {
+            content: '▼';
+        }
+        .custom-select.open .arrow {
+            transform: rotate(180deg);
+        }
+        .custom-options {
+            position: absolute;
+            display: block;
+            top: calc(100% + 5px);
+            left: 0;
+            right: 0;
+            background: rgba(30, 41, 59, 0.98);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
+            opacity: 0;
+            visibility: hidden;
+            pointer-events: none;
+            transition: all 0.2s ease;
+            z-index: 100;
+            overflow: hidden;
+        }
+        .custom-select.open .custom-options {
+            opacity: 1;
+            visibility: visible;
+            pointer-events: all;
+        }
+        .custom-option {
+            position: relative;
+            display: block;
+            padding: 12px 16px;
+            font-family: 'Inter', sans-serif;
+            font-size: 0.875rem;
+            color: var(--text-main);
+            cursor: pointer;
+            transition: background 0.2s ease;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+        }
+        .custom-option:last-child {
+            border-bottom: none;
+        }
+        .custom-option:hover {
+            background-color: rgba(56, 189, 248, 0.15);
+        }
+        .custom-option.selected {
+            background-color: rgba(56, 189, 248, 0.2);
+            font-weight: 600;
+        }
+
+        .chart-container {
+            flex: 1;
+            padding: 32px;
+            position: relative;
+            box-sizing: border-box;
+        }
+
+        /* Loading Overlay */
+        #loader {
+            position: absolute;
+            inset: 0;
+            background: var(--bg-color);
+            z-index: 2000;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-direction: column;
+            transition: opacity 0.5s ease;
+        }
+
+        .spinner {
+            width: 40px;
+            height: 40px;
+            border: 3px solid rgba(56, 189, 248, 0.3);
+            border-radius: 50%;
+            border-top-color: var(--accent);
+            animation: spin 1s ease-in-out infinite;
+            margin-bottom: 16px;
+        }
+
+        @keyframes spin {
+            to {
+                transform: rotate(360deg);
+            }
+        }
+
+        @media (max-width: 768px) {
+            .header-panel {
+                flex-direction: column;
+                align-items: flex-start;
+                gap: 16px;
+                padding: 16px;
+            }
+            .chart-container {
+                padding: 16px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <div id="loader">
+        <div class="spinner"></div>
+        <div style="font-weight: 500; letter-spacing: 0.5px;">Loading Updates Data...</div>
+    </div>
+
+    <div class="header-panel">
+        <div class="header-title">
+            <h1>Darwin Updates Overview</h1>
+            <p>Percentage of services with updates vs Total services</p>
+        </div>
+        <div class="controls">
+            <div class="control-group">
+                <label>Time Range</label>
+                <div class="custom-select-wrapper">
+                    <div class="custom-select" id="custom-time-select">
+                        <div class="custom-select__trigger"><span>Previous 2 Hours</span><div class="arrow"></div></div>
+                        <div class="custom-options">
+                            <span class="custom-option selected" data-value="past_2h">Previous 2 Hours</span>
+                            <span class="custom-option" data-value="past_4h">Previous 4 Hours</span>
+                            <span class="custom-option" data-value="past_6h">Previous 6 Hours</span>
+                            <span class="custom-option" data-value="past_12h">Previous 12 Hours</span>
+                            <span class="custom-option" data-value="past_24h">Previous 24 Hours</span>
+                            <span class="custom-option" data-value="next_2h">Next 2 Hours (Forward Looking)</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="chart-container">
+        <canvas id="scatterChart"></canvas>
+    </div>
+
+    <script>
+        let stationData = {};
+        let scatterChart;
+
+        function hexToRgba(hex, alpha) {
+            const r = parseInt(hex.slice(1, 3), 16);
+            const g = parseInt(hex.slice(3, 5), 16);
+            const b = parseInt(hex.slice(5, 7), 16);
+            return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+        }
+
+        function getColorForPercentage(value) {
+            if (value >= 100) return '#289600';
+            if (value <= 60) return '#b42533';
+            
+            const interpolate = (color1, color2, factor) => {
+                const hex = (x) => {
+                    const str = Math.round(x).toString(16);
+                    return str.length === 1 ? '0' + str : str;
+                };
+                const r1 = parseInt(color1.slice(1, 3), 16);
+                const g1 = parseInt(color1.slice(3, 5), 16);
+                const b1 = parseInt(color1.slice(5, 7), 16);
+                const r2 = parseInt(color2.slice(1, 3), 16);
+                const g2 = parseInt(color2.slice(3, 5), 16);
+                const b2 = parseInt(color2.slice(5, 7), 16);
+                return '#' + hex(r1 + factor * (r2 - r1)) + hex(g1 + factor * (g2 - g1)) + hex(b1 + factor * (b2 - b1));
+            };
+
+            if (value >= 80) {
+                // Between 80 and 100
+                const factor = (value - 80) / 20;
+                return interpolate('#946800', '#289600', factor);
+            } else {
+                // Between 60 and 80
+                const factor = (value - 60) / 20;
+                return interpolate('#b42533', '#946800', factor);
+            }
+        }
+
+        // Fetch data from Worker API
+        async function loadData() {
+            try {
+                const response = await fetch('/api/updates-data');
+                if (!response.ok) throw new Error('Network response was not ok');
+                stationData = await response.json();
+
+                // Hide loader
+                const loader = document.getElementById('loader');
+                loader.style.opacity = '0';
+                setTimeout(() => loader.style.display = 'none', 500);
+
+                updateChart();
+            } catch (err) {
+                console.error("Error fetching data:", err);
+                document.getElementById('loader').innerHTML = `<div style="color: #ef4444;">Failed to load data. Please try again.</div>`;
+            }
+        }
+
+        function initChart() {
+            const ctx = document.getElementById('scatterChart').getContext('2d');
+            
+            // Custom plugin to draw background color
+            const bgPlugin = {
+                id: 'customCanvasBackgroundColor',
+                beforeDraw: (chart, args, options) => {
+                    const {ctx} = chart;
+                    ctx.save();
+                    ctx.globalCompositeOperation = 'destination-over';
+                    ctx.fillStyle = options.color || '#0f172a';
+                    ctx.fillRect(0, 0, chart.width, chart.height);
+                    ctx.restore();
+                }
+            };
+
+            // Custom plugin to draw labels for the holding area
+            const labelPlugin = {
+                id: 'holdingAreaLabel',
+                afterDraw: (chart) => {
+                    const ctx = chart.ctx;
+                    const meta = chart.getDatasetMeta(0);
+                    const data = chart.data.datasets[0].data;
+                    const firstInactiveIndex = data.findIndex(d => d.isInactive);
+                    
+                    if (firstInactiveIndex !== -1) {
+                        const point = meta.data[firstInactiveIndex];
+                        if (point) {
+                            const { x, y } = point.getProps(['x', 'y']);
+                            const count = data[firstInactiveIndex].inactiveCount;
+                            const radius = point.options.radius || 10;
+                            
+                            ctx.save();
+                            ctx.textAlign = 'center';
+                            
+                            // "No Data" label below
+                            ctx.fillStyle = '#94a3b8';
+                            ctx.font = '600 12px Inter, sans-serif';
+                            ctx.fillText('No Data', x, y + radius + 18);
+                            
+                            // Count label above
+                            ctx.fillStyle = '#f8fafc';
+                            ctx.font = 'bold 13px Inter, sans-serif';
+                            ctx.fillText(count + ' Stations', x, y - radius - 10);
+                            
+                            // Draw a subtle dividing line to separate the holding area
+                            ctx.beginPath();
+                            ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+                            ctx.lineWidth = 1;
+                            ctx.setLineDash([5, 5]); // Dashed line
+                            const chartArea = chart.chartArea;
+                            const lineX = x - radius - 25;
+                            // Only draw if line is within the chart area roughly
+                            if (lineX > chartArea.left) {
+                                ctx.moveTo(lineX, chartArea.top);
+                                ctx.lineTo(lineX, chartArea.bottom);
+                                ctx.stroke();
+                            }
+                            
+                            ctx.restore();
+                        }
+                    }
+                }
+            };
+
+            scatterChart = new Chart(ctx, {
+                type: 'scatter',
+                data: {
+                    datasets: [{
+                        label: 'Stations',
+                        data: [],
+                        backgroundColor: function(context) {
+                            if (!context.raw) return '#38bdf8';
+                            if (context.raw.isInactive) return 'rgba(100, 116, 139, 0.6)'; // Slate Gray
+                            const hexColor = getColorForPercentage(context.raw.y);
+                            return hexToRgba(hexColor, 0.8);
+                        },
+                        borderColor: function(context) {
+                            if (!context.raw) return '#38bdf8';
+                            if (context.raw.isInactive) return 'rgba(100, 116, 139, 1)';
+                            return getColorForPercentage(context.raw.y);
+                        },
+                        pointRadius: (context) => context.raw ? context.raw.r : 6,
+                        pointHoverRadius: (context) => context.raw ? context.raw.hoverR : 8
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        customCanvasBackgroundColor: {
+                            color: 'transparent'
+                        },
+                        legend: {
+                            display: false
+                        },
+                        tooltip: {
+                            backgroundColor: 'rgba(30, 41, 59, 0.9)',
+                            titleFont: { family: 'Inter', size: 14, weight: 'bold' },
+                            bodyFont: { family: 'Inter', size: 13 },
+                            padding: 12,
+                            borderColor: 'rgba(255, 255, 255, 0.1)',
+                            borderWidth: 1,
+                            filter: function(tooltipItem, index, tooltipItems) {
+                                // Only show one tooltip line for the overlapping inactive stations
+                                if (tooltipItem.raw && tooltipItem.raw.isInactive) {
+                                    const firstInactiveIndex = tooltipItems.findIndex(item => item.raw && item.raw.isInactive);
+                                    return index === firstInactiveIndex;
+                                }
+                                return true;
+                            },
+                            callbacks: {
+                                label: function(context) {
+                                    const dataPoint = context.raw;
+                                    if (dataPoint.isInactive) {
+                                        return `${dataPoint.inactiveCount} Stations without data`;
+                                    }
+                                    return [
+                                        `Station: ${dataPoint.stationName}`,
+                                        `Departures: ${dataPoint.x}`,
+                                        `Updates: ${dataPoint.y}%`
+                                    ];
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            title: {
+                                display: true,
+                                text: 'Number of Departures',
+                                color: '#94a3b8',
+                                font: { family: 'Inter', size: 14, weight: 600 }
+                            },
+                            grid: {
+                                color: 'rgba(255, 255, 255, 0.05)'
+                            },
+                            ticks: {
+                                color: '#94a3b8',
+                                font: { family: 'Inter' }
+                            }
+                        },
+                        y: {
+                            title: {
+                                display: true,
+                                text: 'Services with Updates (%)',
+                                color: '#94a3b8',
+                                font: { family: 'Inter', size: 14, weight: 600 }
+                            },
+                            min: 0,
+                            max: 105,
+                            grid: {
+                                color: 'rgba(255, 255, 255, 0.05)'
+                            },
+                            ticks: {
+                                color: '#94a3b8',
+                                font: { family: 'Inter' },
+                                callback: function(value) {
+                                    if (value > 100) return '';
+                                    return value + '%';
+                                }
+                            }
+                        }
+                    }
+                },
+                plugins: [bgPlugin, labelPlugin]
+            });
+        }
+
+        let currentWindow = 'past_2h';
+
+        function updateChart() {
+            if (!scatterChart) initChart();
+
+            const window = currentWindow;
+            const chartData = [];
+
+            const tiplocs = Object.keys(stationData).filter(k => k !== '_metadata');
+            
+            let maxDeps = 0;
+            let inactiveCount = 0;
+            tiplocs.forEach(tiploc => {
+                const deps = stationData[tiploc].departures[window] || 0;
+                if (deps > maxDeps) maxDeps = deps;
+                if (deps === 0) inactiveCount++;
+            });
+
+            // Holding area on the right
+            const holdingX = maxDeps > 0 ? maxDeps + Math.max(maxDeps * 0.1, 5) : 10;
+            const inactiveRadius = 6 + Math.sqrt(inactiveCount) * 1.2;
+
+            tiplocs.forEach(tiploc => {
+                const data = stationData[tiploc];
+                const deps = data.departures[window] || 0;
+                const pct = data.updates_pct[window] || 0;
+
+                if (deps > 0) {
+                    chartData.push({
+                        x: deps,
+                        y: pct,
+                        stationName: data.name || tiploc,
+                        tiploc: tiploc,
+                        isInactive: false,
+                        r: 6,
+                        hoverR: 8
+                    });
+                } else {
+                    chartData.push({
+                        x: holdingX,
+                        y: 50,
+                        stationName: data.name || tiploc,
+                        tiploc: tiploc,
+                        isInactive: true,
+                        inactiveCount: inactiveCount,
+                        r: inactiveRadius,
+                        hoverR: inactiveRadius + 2
+                    });
+                }
+            });
+
+            scatterChart.options.scales.x.max = holdingX * 1.05;
+            scatterChart.data.datasets[0].data = chartData;
+            scatterChart.update();
+        }
+
+        // Event Listeners for Custom Dropdown
+        const customSelect = document.querySelector('.custom-select');
+        const trigger = document.querySelector('.custom-select__trigger');
+        const customOptions = document.querySelectorAll('.custom-option');
+        
+        trigger.addEventListener('click', function() {
+            customSelect.classList.toggle('open');
+        });
+        
+        for (const option of customOptions) {
+            option.addEventListener('click', function() {
+                if (!this.classList.contains('selected')) {
+                    const selectedValue = this.getAttribute('data-value');
+                    const selectedText = this.textContent;
+                    
+                    document.querySelector('.custom-option.selected').classList.remove('selected');
+                    this.classList.add('selected');
+                    trigger.querySelector('span').textContent = selectedText;
+                    
+                    currentWindow = selectedValue;
+                    updateChart();
+                }
+                customSelect.classList.remove('open');
+            });
+        }
+        
+        window.addEventListener('click', function(e) {
+            if (!customSelect.contains(e.target)) {
+                customSelect.classList.remove('open');
+            }
+        });
+
+        // Init
+        loadData();
+        setInterval(loadData, 60000); // Poll for new data every 60 seconds
+    </script>
+</body>
+
+</html>

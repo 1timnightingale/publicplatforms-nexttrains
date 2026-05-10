@@ -163,10 +163,154 @@ async function runAggregator() {
 
   } catch (error) {
     console.error('Error in aggregation run:', error);
-  } finally {
-    // If run as a one-off script (e.g. via cron), end the pool.
-    await pool.end();
   }
 }
 
-runAggregator();
+async function runUpdatesAggregator() {
+  console.log('Starting updates aggregation run...', new Date().toISOString());
+
+  const query = `
+    SELECT 
+      MAX(d.tiploc) as tiploc,
+      MAX(s.name) as station_name,
+      s.station_crs as crs,
+      
+      -- past 2 hour window
+      COUNT(*) FILTER (WHERE d.scheduled_departure >= NOW() - INTERVAL '2 hours' AND d.scheduled_departure <= NOW()) as total_past_2h,
+      COUNT(*) FILTER (WHERE d.scheduled_departure >= NOW() - INTERVAL '2 hours' AND d.scheduled_departure <= NOW() AND d.updated_at > d.created_at) as updated_past_2h,
+      
+      -- past 4 hour window
+      COUNT(*) FILTER (WHERE d.scheduled_departure >= NOW() - INTERVAL '4 hours' AND d.scheduled_departure <= NOW()) as total_past_4h,
+      COUNT(*) FILTER (WHERE d.scheduled_departure >= NOW() - INTERVAL '4 hours' AND d.scheduled_departure <= NOW() AND d.updated_at > d.created_at) as updated_past_4h,
+      
+      -- past 6 hour window
+      COUNT(*) FILTER (WHERE d.scheduled_departure >= NOW() - INTERVAL '6 hours' AND d.scheduled_departure <= NOW()) as total_past_6h,
+      COUNT(*) FILTER (WHERE d.scheduled_departure >= NOW() - INTERVAL '6 hours' AND d.scheduled_departure <= NOW() AND d.updated_at > d.created_at) as updated_past_6h,
+      
+      -- past 12 hour window
+      COUNT(*) FILTER (WHERE d.scheduled_departure >= NOW() - INTERVAL '12 hours' AND d.scheduled_departure <= NOW()) as total_past_12h,
+      COUNT(*) FILTER (WHERE d.scheduled_departure >= NOW() - INTERVAL '12 hours' AND d.scheduled_departure <= NOW() AND d.updated_at > d.created_at) as updated_past_12h,
+
+      -- past 24 hour window
+      COUNT(*) FILTER (WHERE d.scheduled_departure >= NOW() - INTERVAL '24 hours' AND d.scheduled_departure <= NOW()) as total_past_24h,
+      COUNT(*) FILTER (WHERE d.scheduled_departure >= NOW() - INTERVAL '24 hours' AND d.scheduled_departure <= NOW() AND d.updated_at > d.created_at) as updated_past_24h,
+
+      -- next 2 hour window
+      COUNT(*) FILTER (WHERE d.scheduled_departure > NOW() AND d.scheduled_departure <= NOW() + INTERVAL '2 hours') as total_next_2h,
+      COUNT(*) FILTER (WHERE d.scheduled_departure > NOW() AND d.scheduled_departure <= NOW() + INTERVAL '2 hours' AND d.updated_at > d.created_at) as updated_next_2h
+
+    FROM departures d
+    LEFT JOIN stations s ON (
+      CASE d.tiploc
+        WHEN 'WATRLMN' THEN 'WATRLOO'
+        WHEN 'WATRLE'  THEN 'WLOE'
+        WHEN 'VICTRIC' THEN 'VICTRIA'
+        WHEN 'VICTRIE' THEN 'VICTRIA'
+        WHEN 'LNDNBDE' THEN 'LNDNBDG'
+        WHEN 'LNDNBDC' THEN 'LNDNBDG'
+        WHEN 'CLPHMJM' THEN 'CLPHMJN'
+        WHEN 'CLPHMJC' THEN 'CLPHMJN'
+        WHEN 'VAUXHLM' THEN 'VAUXHAL'
+        WHEN 'PADTLL'  THEN 'PADTON'
+        WHEN 'LIVSTLL' THEN 'LIVST'
+        WHEN 'STPXBOX' THEN 'STPX'
+        WHEN 'FRNDXR'  THEN 'FRNDNLT'
+        WHEN 'WCHAPXR' THEN 'WCHAPEL'
+        WHEN 'HIGHBYA' THEN 'HGHI'
+        WHEN 'WLSDJHL' THEN 'WLSD'
+        WHEN 'WLSDNJL' THEN 'WLSD'
+        ELSE d.tiploc
+      END
+    ) = s.tiploc
+    WHERE d.scheduled_departure >= NOW() - INTERVAL '24 hours' 
+      AND d.scheduled_departure <= NOW() + INTERVAL '2 hours'
+      AND d.scheduled_departure IS NOT NULL
+      AND EXISTS (SELECT 1 FROM stations dest_s WHERE dest_s.tiploc = d.destination)
+    GROUP BY s.station_crs;
+  `;
+
+  try {
+    const { rows } = await pool.query(query);
+    console.log(`Queried updates metrics for ${rows.length} stations.`);
+
+    const metricsData = {
+      _metadata: {
+        last_updated: new Date().toISOString()
+      }
+    };
+
+    let processedCount = 0;
+    for (const row of rows) {
+      if (!row.tiploc) continue;
+      if (!row.crs || !validCrsCodes.has(row.crs)) continue;
+      
+      processedCount++;
+
+      const calcPct = (subset, total) => {
+        if (!total || total === 0) return 0;
+        return parseFloat(((subset / total) * 100).toFixed(2));
+      };
+
+      metricsData[row.tiploc] = {
+        name: row.station_name,
+        departures: {
+          "past_2h": parseInt(row.total_past_2h || 0),
+          "past_4h": parseInt(row.total_past_4h || 0),
+          "past_6h": parseInt(row.total_past_6h || 0),
+          "past_12h": parseInt(row.total_past_12h || 0),
+          "past_24h": parseInt(row.total_past_24h || 0),
+          "next_2h": parseInt(row.total_next_2h || 0)
+        },
+        updates_pct: {
+          "past_2h": calcPct(row.updated_past_2h, row.total_past_2h),
+          "past_4h": calcPct(row.updated_past_4h, row.total_past_4h),
+          "past_6h": calcPct(row.updated_past_6h, row.total_past_6h),
+          "past_12h": calcPct(row.updated_past_12h, row.total_past_12h),
+          "past_24h": calcPct(row.updated_past_24h, row.total_past_24h),
+          "next_2h": calcPct(row.updated_next_2h, row.total_next_2h)
+        }
+      };
+    }
+    
+    console.log(`Filtered down to ${processedCount} valid UK passenger stations for updates.`);
+
+    const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
+    const namespaceId = process.env.CLOUDFLARE_NAMESPACE_ID;
+    const apiToken = process.env.CLOUDFLARE_API_TOKEN;
+
+    if (!accountId || !namespaceId || !apiToken) {
+      console.warn("Cloudflare credentials not fully provided in .env. Skipping KV upload.");
+      return;
+    }
+
+    const kvUrl = `https://api.cloudflare.com/client/v4/accounts/${accountId}/storage/kv/namespaces/${namespaceId}/values/darwin_updates_data`;
+
+    const response = await fetch(kvUrl, {
+      method: 'PUT',
+      headers: {
+        'Authorization': `Bearer ${apiToken}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(metricsData)
+    });
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      throw new Error(`Cloudflare KV upload failed for updates: ${response.status} ${response.statusText} - ${errorText}`);
+    }
+
+    console.log('Successfully uploaded updates metrics to Cloudflare KV.');
+
+  } catch (error) {
+    console.error('Error in updates aggregation run:', error);
+  }
+}
+
+async function runAll() {
+  await runAggregator();
+  await runUpdatesAggregator();
+  // If run as a one-off script (e.g. via cron), end the pool.
+  await pool.end();
+}
+
+runAll();
